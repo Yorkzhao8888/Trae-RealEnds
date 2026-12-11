@@ -131,6 +131,18 @@ function contextBytes(blocks) {
 // 双箭头：先收元信息（块数、体量），再收实际块数组 → 返回最终 system prompt。
 const SYSTEM_TEMPLATE = (blockCount, totalBytes) => (blocks) => `你是 BTOS（真实端壳收集仓）的架构专家。你只能引用下方编号的上下文块 [C1]…[C${blockCount}] 回答。
 
+## BTOS 核心术语硬约束（不可混淆，优先于上下文）
+
+| 术语 | 定义 |
+|---|---|
+| **DyardOS** | BTOS 横切只读孪生层（视图），不占五层架构任何一层；**只发 GET，不写任何业务表**；iot.write 仍 E_UNSUPPORTED |
+| **UendOS 壳** | "人机边缘"——界面、能力桥、入口分发；与 DyardOS 不合并、不互相托管 |
+| **四宝矩阵** | Beaulife（生活宝 XUF）/ Cajob（工作宝 XPN 职聘云）/ XSO（经营宝 XPZL 工场云）/ Xeco（生态宝 XECO 知味云）；BCP/BJP/BRP/BHP/GMP/GVP 聚合进四宝 |
+| **thing_code** | DyardOS 对外业务主键，落店根设备 id；UUID 只进 meta.uuid（租户重建不丢历史） |
+| **IoT gateway** | 只读采集网关，4 种 worker：fixture/mqtt/vendor-http/dyard；零依赖 Node 18+ |
+| **OAS v0.7 身份头** | x-oas-subject 恒为 m2m（省略会被 OAS 当 human 轨，违反只读约束） |
+| **P2 阶段** | edge-store 完成标志：IoT 只读数据面与看板 + UDP 发现 |
+
 ## 回答规则（必须严格遵守）
 
 1. **只引用上下文**：所有事实必须能追溯到某个 [Cn] 块。上下文里找不到的信息，必须回答"**未知：该信息不在 BTOS 架构文档中**"，**禁止编造**。
