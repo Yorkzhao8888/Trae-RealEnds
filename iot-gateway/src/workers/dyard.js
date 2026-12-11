@@ -1,4 +1,4 @@
-// 物物边缘 worker：从 DyardOS（门店边缘盒子）只读取设备清单与事件。
+// DyardOS worker：从 BTOS 只读孪生层（DyardOS）只读取设备名册与可选事件通道。
 // 只发 GET，不提供任何控制/执行入口；类型与单位仍由 gateway 按 profile 校验。
 // 设备上报的是物理传输（serial/ble/mqtt/nfc/http），profile 匹配规则因此不用改。
 
@@ -60,6 +60,14 @@ export function validateDyardConfig(config) {
     else if (Object.values(config.headers).some((v) => typeof v !== 'string')) errors.push('headers_string');
   }
 
+  // 契约 v0.7 §2.1：m2m 身份头。subject 只允许 m2m / org；org 轨必须同时给 org 标识。
+  for (const k of ['user', 'scope', 'org']) {
+    if (config[k] !== undefined && (typeof config[k] !== 'string' || !config[k].trim())) errors.push(`${k}_string`);
+  }
+  const subject = config.subject || (config.org ? 'org' : 'm2m');
+  if (!['m2m', 'org'].includes(subject)) errors.push('subject_m2m_or_org');
+  if (subject === 'org' && !config.org) errors.push('org_required_for_subject_org');
+
   if (config.devices !== undefined) {
     if (!Array.isArray(config.devices)) {
       errors.push('devices_array');
@@ -85,7 +93,7 @@ const PROFILE_RE = /^[a-z0-9][a-z0-9-]*(\.[a-z0-9-]+)+$/;
 // 对外业务键：契约 v0.1 起 `thing_code` 是稳定编号，UUID 只做内部主键，
 // 因此店根设备 id 用 thing_code/code，UUID 落 meta.uuid，避免重建租户后历史断档。
 function codeOf(raw) {
-  for (const f of ['thing_code', 'code']) {
+  for (const f of ['thing_code', 'code', 'external_id']) {
     if (typeof raw[f] === 'string' && raw[f].trim()) return raw[f].trim();
   }
   return '';
@@ -95,16 +103,28 @@ function keyOf(raw) {
   return codeOf(raw) || (raw.id === undefined || raw.id === null ? '' : String(raw.id));
 }
 
+// 归档墓碑：契约 v0.5 用 status='archived'；旧载荷可能是 deleted / is_deleted 标记。
+function isArchived(raw) {
+  return raw.status === 'archived' || raw.status === 'deleted' || raw.deleted === true || raw.is_deleted === true;
+}
+
 function toDevice(raw, override = {}) {
   const merged = { ...raw, ...override };
+  // DyardOS 的 `iot_*` 前缀字段统一映射到内部字段名，供 profile 匹配与状态判定复用。
+  if (merged.transport === undefined && raw.iot_protocol !== undefined) merged.transport = raw.iot_protocol;
+  if (merged.model === undefined && raw.iot_model !== undefined) merged.model = raw.iot_model;
+  if (merged.role === undefined && raw.iot_role !== undefined) merged.role = raw.iot_role;
+  if (merged.online === undefined && raw.iot_online !== undefined) merged.online = raw.iot_online;
   const meta = { ...(isObj(raw.meta) ? raw.meta : {}), ...(isObj(override.meta) ? override.meta : {}), source: 'dyard' };
   for (const f of ['vid', 'pid', 'model', 'manufacturer']) {
     const v = merged[f] !== undefined ? merged[f] : raw[f];
     if (v !== undefined) meta[f] = v;
   }
-  for (const [from, to] of [['code', 'code'], ['role', 'role'], ['site', 'site'], ['last_seen_at', 'lastSeenAt'], ['parent_gateway_code', 'parentGateway']]) {
+  if (merged.external_id !== undefined) meta.externalId = merged.external_id;
+  for (const [from, to] of [['code', 'code'], ['site', 'site'], ['last_seen_at', 'lastSeenAt'], ['parent_gateway_code', 'parentGateway']]) {
     if (raw[from] !== undefined) meta[to] = raw[from];
   }
+  if (merged.role !== undefined) meta.role = merged.role;
   // 契约允许先由 metadata 承载 parent_gateway_code
   if (meta.parentGateway === undefined && isObj(raw.metadata) && raw.metadata.parent_gateway_code !== undefined) {
     meta.parentGateway = raw.metadata.parent_gateway_code;
@@ -180,9 +200,15 @@ export function createDyardWorker(config, { env = process.env, fetchImpl = fetch
   };
 
   // 头名统一小写，避免配置里同时出现 `Authorization` 与 tokenEnv 生成两份同名头。
+  // 契约 v0.7 §2.1：m2m 身份必须显式带 subject=m2m，否则 OAS 走 human 轨放行，缺 scope 也不会 403。
   function headers() {
     const out = { accept: 'application/json' };
     for (const [k, val] of Object.entries(config.headers || {})) out[String(k).toLowerCase()] = expand(val, env);
+    const subject = config.subject || (config.org ? 'org' : 'm2m');
+    if (!out['x-oas-user-id']) out['x-oas-user-id'] = config.user || 'iot-gateway';
+    if (!out['x-oas-subject']) out['x-oas-subject'] = subject;
+    if (!out['x-oas-auth-scope']) out['x-oas-auth-scope'] = config.scope || 'dyardos:read';
+    if (subject === 'org' && config.org && !out['x-oas-org']) out['x-oas-org'] = config.org;
     if (config.tokenEnv && !out.authorization) {
       const token = env[config.tokenEnv];
       if (!token) throw new Error(`missing_env:${config.tokenEnv}`);
@@ -200,9 +226,30 @@ export function createDyardWorker(config, { env = process.env, fetchImpl = fetch
     });
   }
 
+  // 失败时把 DyardOS 的中文错误体带出来：404 多为分组未部署，403 多为游客轨/缺 token。
+  async function describeError(res, path) {
+    let detail = '';
+    try {
+      if (typeof res.text === 'function') {
+        const raw = await res.text();
+        const m = /"error"\s*:\s*"([^"]+)"/.exec(raw);
+        detail = m ? m[1] : String(raw).slice(0, 120);
+      }
+    } catch (e) { /* 错误体读不出来就只报状态码 */ }
+    const hint = res.status === 404 ? 'route_missing'
+      : res.status === 403 ? (/游客轨/.test(detail) ? 'guest_track' : 'forbidden')
+        : res.status === 401 ? 'unauthorized' : '';
+    return new Error([
+      hint || `http_${res.status}`,
+      `status=${res.status}`,
+      `path=${path}`,
+      detail ? `detail=${detail}` : '',
+    ].filter(Boolean).join(' '));
+  }
+
   async function getJson(url) {
     const res = await get(url);
-    if (!res.ok) throw new Error(`http_${res.status}`);
+    if (!res.ok) throw await describeError(res, url);
     return res.json();
   }
 
@@ -218,9 +265,14 @@ export function createDyardWorker(config, { env = process.env, fetchImpl = fetch
     const url = baseUrl + devicesPath + (qs.toString() ? '?' + qs : '');
     const res = await get(url, rosterEtag ? { 'if-none-match': rosterEtag } : {});
     if (res.status === 304) return { notModified: true };
-    if (!res.ok) throw new Error(`http_${res.status}`);
+    if (!res.ok) throw await describeError(res, url);
     const payload = await res.json();
-    const list = Array.isArray(payload) ? payload : (isObj(payload) && Array.isArray(payload.devices) ? payload.devices : []);
+    // 契约以 `devices` 为准；`items`/`data` 作为容错，避免键名不一致时静默变成 0 台。
+    const list = Array.isArray(payload)
+      ? payload
+      : (isObj(payload) && (Array.isArray(payload.devices) ? payload.devices
+        : Array.isArray(payload.items) ? payload.items
+          : Array.isArray(payload.data) ? payload.data : []));
     return {
       notModified: false,
       list,
@@ -245,7 +297,7 @@ export function createDyardWorker(config, { env = process.env, fetchImpl = fetch
     const pending = new Map(overrides);
     const out = [];
     for (const [key, raw] of roster) {
-      if (raw.status === 'archived') {
+      if (isArchived(raw)) {
         out.push({ id: key, archived: true });
         continue;
       }
@@ -274,7 +326,7 @@ export function createDyardWorker(config, { env = process.env, fetchImpl = fetch
           if (!key) continue;
           // 契约 §5.3：归档设备以 `status: 'archived'` 下发；保留在名册里，
           // 由 buildDevices 转成 `{id, archived:true}` 通知网关清本地缓存。
-          if (raw.status === 'archived') {
+          if (isArchived(raw)) {
             if (!archivedIds.has(key)) {
               archivedIds.add(key);
               stats.archived++;

@@ -1,9 +1,18 @@
 {
-  "baseUrl": "https://dyardos.example.com",
+  "baseUrl": "https://dyardos.cewaysoft.com",
   "devicesPath": "/api/dyardos/contract/readonly/devices",
   "eventsPath": null,
-  "tokenEnv": "DYARDOS_TOKEN",
-  "waitMs": 0,
-  "timeoutMs": 10000,
-  "retryMs": 1000
+  "user": "iot-gateway@plz-01",
+  "subject": "m2m",
+  "scope": "dyardos:read",
+  "tokenEnv": "DYARD_TOKEN",
+  "timeoutMs": 5000,
+  "devices": [
+    {
+      "id": "IOT-DV-0007",
+      "profile": "retail.gate.v1",
+      "transport": "serial",
+      "name": "一号门禁读头"
+    }
+  ]
 }

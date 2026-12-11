@@ -1,5 +1,5 @@
 // 网关入口：默认用 fixture 假设备源跑通「采集 → 归一 → spool → 店根」链路。
-// IOT_DYARD_CONFIG 用物物引擎 DyardOS 只读源；IOT_MQTT_CONFIG 用 MQTT 订阅源；
+// IOT_DYARD_CONFIG 启用 DyardOS 只读孪生层接口作为设备名册源；IOT_MQTT_CONFIG 用 MQTT 订阅源；
 // IOT_VENDOR_CONFIG 用厂商云 HTTP 轮询源；真实串口/BLE 适配器替换 workers 数组即可。
 import { join } from 'node:path';
 import { readFile } from 'node:fs/promises';

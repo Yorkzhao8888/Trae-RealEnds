@@ -117,7 +117,7 @@ test('DyardOS 不可用时记录错误，恢复后继续采集', async (t) => {
   const fail = await worker.pollNow(() => {});
   assert.equal(fail.ok, false);
   assert.equal(worker.status().errors, 1);
-  assert.equal(worker.status().lastError, 'http_503');
+  assert.match(worker.status().lastError, /^http_503/);
 
   mode = 'ok';
   const seen = [];
@@ -140,10 +140,10 @@ test('DyardOS 设备清单拉不到时用配置兜底；都没有则失败关闭
   assert.equal(devices.length, 1);
   assert.equal(devices[0].id, 'gate-01');
   assert.equal(devices[0].meta.source, 'dyard');
-  assert.equal(withFallback.status().lastDeviceError, 'http_500');
+  assert.match(withFallback.status().lastDeviceError, /^http_500 status=500/);
 
   const noFallback = createDyardWorker({ baseUrl: mock.url });
-  await assert.rejects(() => noFallback.devices(), /dyard_unreachable: http_500/);
+  await assert.rejects(() => noFallback.devices(), /dyard_unreachable: http_500 status=500/);
 });
 
 test('DyardOS 名册-only：真实字段映射、单份认证头、空名册不判失败', async (t) => {
@@ -219,6 +219,104 @@ test('DyardOS 名册-only：真实字段映射、单份认证头、空名册不�
   const emptyFetch = async () => ({ ok: true, json: async () => ({ devices: [], cursor: 'x' }) });
   const empty = createDyardWorker({ baseUrl: 'https://box.example.com' }, { fetchImpl: emptyFetch });
   assert.deepEqual(await empty.devices(), []);
+});
+
+test('DyardOS iot_* 原值映射：协议、型号、角色、在线', async () => {
+  const fetchImpl = async () => ({
+    ok: true,
+    status: 200,
+    headers: { get: () => null },
+    json: async () => ({
+      devices: [{
+        thing_code: 'IOT-DV-9', id: 'u-9', iot_protocol: 'rs485', iot_model: 'SHT-30',
+        iot_role: 'IoT-DV', iot_online: false, updated_at: '2026-11-11T01:00:00.000Z',
+      }],
+    }),
+  });
+  const w = createDyardWorker({ baseUrl: 'https://box.example.com', eventsPath: null }, { fetchImpl });
+  const [d] = await w.devices();
+  assert.equal(d.id, 'IOT-DV-9');
+  assert.equal(d.transport, 'serial');
+  assert.equal(d.meta.model, 'SHT-30');
+  assert.equal(d.meta.role, 'IoT-DV');
+  assert.equal(d.status, 'offline');
+});
+
+test('DyardOS v0.7 身份头：显式 m2m + scope + user-id', async () => {
+  const seen = [];
+  const fetchImpl = async (url, init) => {
+    seen.push(init.headers);
+    return {
+      ok: true, status: 200, headers: { get: () => null },
+      json: async () => ({ devices: [] }),
+    };
+  };
+  const w = createDyardWorker(
+    { baseUrl: 'https://box.example.com', eventsPath: null, user: 'iot-gateway@plz-01' },
+    { fetchImpl },
+  );
+  await w.devices();
+  assert.equal(seen[0]['x-oas-user-id'], 'iot-gateway@plz-01');
+  assert.equal(seen[0]['x-oas-subject'], 'm2m', '必须显式 m2m，否则 OAS 按 human 轨放行');
+  assert.equal(seen[0]['x-oas-auth-scope'], 'dyardos:read');
+  assert.equal(seen[0]['x-oas-org'], undefined);
+
+  // org 轨必须带 org；subject 只允许 m2m / org
+  assert.throws(() => createDyardWorker({ baseUrl: 'https://box', subject: 'human' }), /subject_m2m_or_org/);
+  assert.throws(() => createDyardWorker({ baseUrl: 'https://box', subject: 'org' }), /org_required_for_subject_org/);
+  const org = createDyardWorker({ baseUrl: 'https://box', subject: 'org', org: 'PLZ-01' }, { fetchImpl });
+  await org.devices();
+  assert.equal(seen.at(-1)['x-oas-subject'], 'org');
+  assert.equal(seen.at(-1)['x-oas-org'], 'PLZ-01');
+});
+
+test('DyardOS 生产错误体：404 分组未部署、403 游客轨', async () => {
+  const fail = (status, body) => async () => ({
+    ok: false,
+    status,
+    headers: { get: () => null },
+    text: async () => body,
+  });
+  const missing = createDyardWorker({ baseUrl: 'https://dyardos.cewaysoft.com' }, {
+    fetchImpl: fail(404, '{"success":false,"error":"未知只读分组 devices（支持: overview）"}'),
+  });
+  await assert.rejects(() => missing.devices(), /route_missing status=404.*未知只读分组/);
+
+  const guest = createDyardWorker({ baseUrl: 'https://dyardos.cewaysoft.com' }, {
+    fetchImpl: fail(403, '{"success":false,"error":"越权拒绝：游客轨（未认领身份）未授权真实端只读契约"}'),
+  });
+  await assert.rejects(() => guest.devices(), /guest_track status=403.*游客轨/);
+});
+
+test('DyardOS v0.5 规范字段与墓碑：external_id、vid/pid、deleted 归档', async () => {
+  const ctx = { arch: false };
+  const fetchImpl = async () => ({
+    ok: true,
+    status: 200,
+    headers: { get: () => null },
+    json: async () => ({
+      devices: [
+        {
+          thing_code: 'IOT-DV-7', external_id: 'EXT-7', kind: 'device', transport: 'ble',
+          model: 'ACR122U', online: true, vid: '1d6b', pid: '0245', updated_at: '2026-11-11T01:00:00.000Z',
+        },
+        ctx.arch
+          ? { thing_code: 'IOT-DV-8', deleted: true, updated_at: '2026-11-11T02:00:00.000Z' }
+          : { thing_code: 'IOT-DV-8', transport: 'nfc', online: true, updated_at: '2026-11-11T01:00:00.000Z' },
+      ],
+    }),
+  });
+  const w = createDyardWorker({ baseUrl: 'https://box.example.com', eventsPath: null }, { fetchImpl });
+  const first = await w.devices();
+  assert.equal(first.length, 2);
+  assert.equal(first[0].meta.externalId, 'EXT-7');
+  assert.equal(first[0].meta.vid, '1d6b');
+  assert.equal(first[0].transport, 'ble');
+
+  ctx.arch = true;
+  const second = await w.devices();
+  assert.deepEqual(second.find((d) => d.id === 'IOT-DV-8'), { id: 'IOT-DV-8', archived: true });
+  assert.equal(w.status().archived, 1);
 });
 
 test('DyardOS 名册增量：since/ETag、304 复用、增量合并不丢设备', async () => {

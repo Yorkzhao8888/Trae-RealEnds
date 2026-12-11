@@ -99,12 +99,18 @@ export function createGateway({
     if (!profilesMap) profilesMap = await loadProfiles(profilesDir);
 
     activeWorkers = [];
+    let unmapped = 0;
     for (const w of workers) {
       if (typeof w.detect === 'function' && !(await w.detect())) continue;
       const list = typeof w.devices === 'function' ? await w.devices() : [];
-      for (const d of Array.isArray(list) ? list : []) absorbDevice(d);
+      for (const d of Array.isArray(list) ? list : []) {
+        if (absorbDevice(d) === null) unmapped++;
+      }
       activeWorkers.push(w);
     }
+    // 没匹配到 profile 的设备不进台账：计数留痕，避免名册里有、看板上完全没有。
+    stats.unmappedDevices = unmapped;
+    stats.lastDeviceRefresh = { at: clock(), added: known.size, updated: 0, removed: 0, unmapped, devices: known.size, errors: [] };
 
     spool = spool || await openSpool(spoolPath);
     spooled = await spool.size();
@@ -117,6 +123,7 @@ export function createGateway({
     let added = 0;
     let updated = 0;
     let removed = 0;
+    let unmapped = 0;
     const errors = [];
     for (const w of activeWorkers) {
       if (typeof w.devices !== 'function') continue;
@@ -132,11 +139,13 @@ export function createGateway({
         if (r === true) added++;
         else if (r === false) updated++;
         else if (r === 'archived') removed++;
+        else if (r === null) unmapped++;
       }
     }
-    stats.lastDeviceRefresh = { at: clock(), added, updated, removed, devices: known.size, errors };
+    stats.unmappedDevices = unmapped;
+    stats.lastDeviceRefresh = { at: clock(), added, updated, removed, unmapped, devices: known.size, errors };
     if (errors.length) stats.lastError = 'device refresh: ' + errors.join('; ');
-    return { ok: errors.length === 0, added, updated, removed, devices: known.size, errors };
+    return { ok: errors.length === 0, added, updated, removed, unmapped, devices: known.size, errors };
   }
 
   function scheduleDeviceRefresh() {

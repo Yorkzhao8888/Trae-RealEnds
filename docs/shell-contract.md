@@ -833,11 +833,14 @@ Shell.call<Method extends CapabilityMethod>(method: Method, args?: Input): Promi
    结构定义，不投影工程。`apps/ziway/ecosystem.json` 中的 BCP / BJP 独立包属于试点，
    迁移完成后不再作为正式发布结构。
 
-## 39. 物物边缘 DyardOS 只读接入
+## 39. BTOS 只读孪生层（DyardOS）接入
 
-1. **定位**：DyardOS 是门店边缘盒子上的物物引擎，负责设备间协同与本地联动；
-   UendOS 壳是“人机边缘”，负责界面、能力桥与入口分发。两者不合并成一个产品，
-   也不互相托管：壳不接管物物编排，DyardOS 不接管 UI 与人类身份。
+1. **定位**：DyardOS 是 BTOS 横切只读孪生层（视图），订阅 ThingOS/PlazOS/BoothOS/BXPOS/FinOS 五域
+   的设备、场域、铺位、商品数据，聚合为大屏/仿真/跨域聚合只读接口。UendOS 壳是"人机边缘"，
+   负责界面、能力桥与入口分发；DyardOS 是 BTOS 的只读读侧，不持写权威、不反向写、不建业务表。
+   两者不合并成一个产品，也不互相托管：壳不接管 BTOS 域编排，DyardOS 不接管 UI 与人类身份。
+   （本条对齐 49 号《统一域模型 v1.0》与 v1.6《五层架构链路》；旧口径"物物引擎"已废止）
+
 2. **接入位置**：DyardOS 作为 `iot-gateway` 的第四种 worker（`dyard`），与
    `mqtt` / `vendor-http` / `fixture` 平级；数据仍走 `POST /iot/ingest` 落店根，
    不新开数据面。壳、SDK 与四品牌桥零改动。
@@ -848,15 +851,26 @@ Shell.call<Method extends CapabilityMethod>(method: Method, args?: Input): Promi
    `/api/dyardos/contract/readonly/devices`）；`GET {baseUrl}/dyard/events?since=&wait=`
    是可选事件通道。`eventsPath` 为 `null` / `false` / 空串时表示只做名册、事件走硬件直连，
    网关不发事件请求也不算错误。配置项为 `baseUrl` / `devicesPath` / `eventsPath` /
-   `tokenEnv` / `headers` / `waitMs` / `timeoutMs` / `retryMs`；凭证从环境变量取，
-   `headers` 键统一小写并与 `tokenEnv` 去重，支持 `${ENV_VAR}`。
-5. **字段映射**：`thing_code`→设备 `id`（对外业务键）、`id`→`meta.uuid`（仅内部主键）、
-   `name`→`name`、`iot_role`→`kind`（`IoT-GW`→`gateway`，`IoT-DV` 交给 profile 的 `kind`）、
-   `profile`→`profile`（能力档，显式优先）、`iot_model`→`model`、`iot_protocol`→`transport`、
-   `iot_online`→`status`、`current_node_*`→`meta.site`、`last_seen_at`→`meta.lastSeenAt`、
-   `parent_gateway_code`→`meta.parentGateway`（也接受 `metadata.parent_gateway_code`）。
-   事件里的设备引用同样接受 UUID 或 `thing_code`，网关按别名表映射回设备 id。
-6. **传输归物理**：DyardOS 原值透传 `iot_protocol`，映射由网关侧承担：
+   `user` / `subject` / `scope` / `org` / `tokenEnv` / `headers` / `waitMs` / `timeoutMs` /
+   `retryMs`；凭证从环境变量取，`headers` 键统一小写并与 `tokenEnv` 去重，支持 `${ENV_VAR}`。
+   **身份头按 DyardOS 契约 v0.7 §2.1**：`x-oas-user-id`（缺省 `iot-gateway`，建议写
+   `iot-gateway@<plz>`）、`x-oas-auth-scope`（缺省 `dyardos:read`）、
+   `x-oas-subject` **必须显式为 `m2m`**——OAS 的推导规则是「有 scope→m2m，有 org→org，
+   否则 human」，human 轨放行，省略 subject 会让缺 scope 也不 403，等于鉴权失效。
+   仅 `subject=org` 时才带 `x-oas-org`。token 只在网关服务端转成这些头，不下发到设备端。
+   失败时错误体原样带出并归类：`route_missing`（404，分组未部署）、`guest_track`（403，
+   生产把无 token 请求判为游客轨）、`forbidden` / `unauthorized`，其余为 `http_<status>`。
+5. **字段映射**：v0.5 起 DyardOS 用规范字段下发（`transport`/`model`/`kind`/`online`），
+   旧载荷的 `iot_protocol`/`iot_model`/`iot_role`/`iot_online` 作兜底，两种都认。
+   `thing_code`→设备 `id`（对外业务键）、`external_id`→`meta.externalId`（缺失时作 `id` 兜底）、
+   `id`→`meta.uuid`（仅内部主键）、`name`→`name`、`profile`→`profile`（能力档，显式优先）、
+   `vid`/`pid`/`model`→`meta.*`、`current_node_*`→`meta.site`、
+   `last_seen_at`→`meta.lastSeenAt`、`parent_gateway_code`→`meta.parentGateway`
+   （也接受 `metadata.parent_gateway_code`）。事件里的设备引用同样接受 UUID 或
+   `thing_code`，网关按别名表映射回设备 id。缺 `profile` 且无 `vid/pid` 的设备匹配不到
+   能力档，按 `unmappedDevices` 计数但不进台账——这是预期，网关不编造 profile。
+6. **传输归物理**：DyardOS 原值透传物理传输（v0.5 的 `transport` 或旧载荷的
+   `iot_protocol`），映射由网关侧承担：
    `rs232/rs485/can/modbus → serial`、`ble/bluetooth → ble`、`zigbee/z_wave/lora/mqtt → mqtt`、
    `nfc/rfid → nfc`、`http/https/tcp/udp/wifi → http`，其余回落 `http`；
    不产生 `dyard` 传输，profile 契约不变。
@@ -868,8 +882,9 @@ Shell.call<Method extends CapabilityMethod>(method: Method, args?: Input): Promi
    合并，服务端忽略 `since` 返回全量也照样成立。网关按 `IOT_DEVICE_REFRESH_MS`
    （默认 `0` = 只在启动时取一次）定时重取，新增设备无需重启；名册里“消失”的设备保留，
    由店根 `staleAfterMs` 判超期，避免增量协议下误删未变更设备。
-9. **归档闭环**：DyardOS 归档设备时**必须仍返回一行** `{thing_code, status: 'archived',
-   updated_at}`（不可直接过滤掉）。worker 把该行转成 `{id, archived: true}` 交给网关，
+9. **归档闭环**：DyardOS 归档设备时**必须仍返回一行墓碑** `{thing_code, status: 'archived',
+   updated_at}`（不可直接过滤掉）。worker 把该行转成 `{id, archived: true}` 交给网关；
+   旧载荷的 `status: 'deleted'`、`deleted: true`、`is_deleted: true` 同样按归档处理。
    网关从本地台账移除并在下一次心跳中不再上报；店根保留 `iot_device` 历史，由
    `staleAfterMs` 自然转为超期/离线，不经网关删除任何店根数据。名册层面的归档过滤
    会让网关永远收不到信号，视为契约违约。
@@ -880,4 +895,6 @@ Shell.call<Method extends CapabilityMethod>(method: Method, args?: Input): Promi
     同一网关只启用一个源，避免重复上报。
 12. **租户边界**：一个 DyardOS 实例对应一个 `gatewayId`，不混多店；设备台账只在店根
     维护，DyardOS 不另建面向业务的设备台账。
+
+
 
