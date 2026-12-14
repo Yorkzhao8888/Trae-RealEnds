@@ -157,10 +157,10 @@ def check(text):
     return violations
 
 
-def apply(text, mode=None):
+def apply(text, mode=None, extra=None):
     """按模式处理。strict 替换整条回答，warn 追加提示。返回 (new_text, violations)。"""
     mode = (mode or os.environ.get("BTOS_GUARD_MODE") or "strict").lower()
-    violations = check(text)
+    violations = check(text) + list(extra or [])
     if not violations:
         return text, []
 

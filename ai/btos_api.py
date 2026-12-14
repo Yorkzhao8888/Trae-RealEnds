@@ -19,11 +19,25 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import btos_guard
+import btos_rag
 
 UPSTREAM = os.environ.get("BTOS_UPSTREAM", "http://127.0.0.1:18099/v1/chat/completions")
 PORT = int(os.environ.get("BTOS_PORT", "18100"))
 SP_FILE = os.path.expanduser(os.environ.get("BTOS_SP_FILE", "~/btos-data/train.jsonl"))
 MODE = os.environ.get("BTOS_GUARD_MODE", "strict").lower()
+CORPUS = os.path.expanduser(os.environ.get("BTOS_CORPUS", "~/btos-corpus.jsonl"))
+RAG_K = int(os.environ.get("BTOS_RAG_K", "4"))
+RAG_ON = os.environ.get("BTOS_RAG", "on").lower() != "off"
+
+CHUNKS, INDEX, CITE_INDEX = [], None, None
+if RAG_ON and os.path.exists(CORPUS):
+    with open(CORPUS, encoding="utf-8") as f:
+        CHUNKS = [json.loads(line) for line in f if line.strip()]
+    INDEX = btos_rag.BM25(CHUNKS)
+    CITE_INDEX = btos_rag._build_cite_index(CHUNKS)
+    print(f"[btos-api] RAG 已启用：{len(CHUNKS)} 块，k={RAG_K}")
+else:
+    print("[btos-api] RAG 未启用，退回纯系统提示")
 
 
 def load_system_prompt():
@@ -40,14 +54,28 @@ SYSTEM_PROMPT = load_system_prompt()
 
 def build_payload(req):
     msgs = req.get("messages") or []
-    if not any(m.get("role") == "system" for m in msgs):
+    anchors = []
+    user_has_system = any(m.get("role") == "system" for m in msgs)
+    question = ""
+    for m in reversed(msgs):
+        if m.get("role") == "user":
+            question = m.get("content") or ""
+            break
+
+    if INDEX is not None and question and not user_has_system:
+        hits = INDEX.search(question, RAG_K)
+        anchors = [c["anchor"] for _, c in hits]
+        msgs = btos_rag.build_messages(question, hits)
+    elif not user_has_system:
         msgs = [{"role": "system", "content": SYSTEM_PROMPT}] + msgs
-    return {
+
+    payload = {
         "messages": msgs,
         "max_tokens": min(int(req.get("max_tokens", 400)), 1500),
         "temperature": float(req.get("temperature", 0.0)),
         "chat_template_kwargs": {"enable_thinking": False},
     }
+    return payload, anchors
 
 
 def call_upstream(payload):
@@ -75,7 +103,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path.startswith("/health"):
-            self._send(200, {"ok": True, "model": "btos-expert", "guard": MODE})
+            self._send(200, {"ok": True, "model": "btos-expert", "guard": MODE, "rag": len(CHUNKS)})
         elif self.path.startswith("/v1/models"):
             self._send(200, {"object": "list", "data": [{"id": "btos-expert", "object": "model"}]})
         else:
@@ -94,16 +122,26 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         try:
-            resp = call_upstream(build_payload(req))
+            payload, anchors = build_payload(req)
+            resp = call_upstream(payload)
         except urllib.error.URLError as e:
             self._send(502, {"error": f"upstream: {e}"})
             return
+
+        if anchors:
+            resp["btos_retrieved"] = anchors
 
         if MODE != "off":
             try:
                 msg = resp["choices"][0]["message"]
                 original = msg.get("content") or ""
-                guarded, violations = btos_guard.apply(original, MODE)
+                extra = []
+                if CHUNKS:
+                    extra = [
+                        ("citation", t)
+                        for t in btos_rag.check_citations(original, CHUNKS, CITE_INDEX)
+                    ]
+                guarded, violations = btos_guard.apply(original, MODE, extra)
                 if violations:
                     msg["content"] = guarded
                     resp["btos_guard"] = {
