@@ -3,33 +3,31 @@ set -euo pipefail
 
 DATA="$HOME/btos-data"
 MODEL="$HOME/models/qwen35-4bit"
-OUT="$HOME/btos-data-v3"
-ADAPTER="$HOME/btos-lora-v3"
+OUT="$HOME/btos-data-v4"
+ADAPTER="$HOME/btos-lora-v4"
 PY="$HOME/mlxenv/bin/python"
-SHA_PREFIX="fe68e8f97c60c306"
+ADD="$DATA/btos-additions-cumulative.jsonl"
+SHA_PREFIX="3134758a0e368b74"
+ITERS=980
+RAW_URL="https://raw.githubusercontent.com/Yorkzhao8888/Trae-RealEnds/main/ai/btos-additions-cumulative.jsonl"
 
 fail() { echo "✗ $*"; exit 1; }
 
 echo "== 1. 环境自检 =="
-[ -d "$DATA" ]            || fail "找不到 $DATA —— 这台不是 Mac Studio，请在 zfj@10.10.80.246 上运行"
+[ -d "$DATA" ]             || fail "找不到 $DATA —— 这台不是 Mac Studio，请在 zfj@10.10.80.246 上运行"
 [ -f "$DATA/train.jsonl" ] || fail "缺 $DATA/train.jsonl（v2 的 516 条训练集）"
 [ -f "$DATA/valid.jsonl" ] || fail "缺 $DATA/valid.jsonl（43 条验证集）"
-[ -d "$MODEL" ]           || fail "缺 4bit 模型 $MODEL"
-[ -x "$PY" ]              || fail "缺 mlx 环境 $PY"
+[ -d "$MODEL" ]            || fail "缺 4bit 模型 $MODEL"
+[ -x "$PY" ]               || fail "缺 mlx 环境 $PY"
 
-echo "  数据目录 $DATA"
-echo "  模型目录 $MODEL"
 echo "  基线 train $(wc -l < "$DATA/train.jsonl") 条"
 
-echo "== 2. 准备 v3 增量 =="
-ADD="$DATA/btos-v3-additions.jsonl"
+echo "== 2. 准备增量（v3 99 条 + v4 42 条）=="
 if [ -f "$ADD" ] && [ "$(shasum -a 256 "$ADD" | cut -c1-16)" = "$SHA_PREFIX" ]; then
   echo "  本地已有增量文件，跳过下载"
 elif [ -n "${PAT:-}" ]; then
   echo "  本地无文件，尝试从 GitHub 下载"
-  curl -fsSL --connect-timeout 15 -H "Authorization: Bearer $PAT" \
-    -o "$ADD" \
-    https://raw.githubusercontent.com/Yorkzhao8888/Trae-RealEnds/main/ai/btos-v3-additions-all.jsonl \
+  curl -fsSL --connect-timeout 15 -H "Authorization: Bearer $PAT" -o "$ADD" "$RAW_URL" \
     || fail "下载失败且本地无可用文件。请在能上网的机器上下载后 scp 到 $ADD"
 else
   fail "缺 $ADD，且未提供 PAT。请先 scp 该文件到 $DATA/"
@@ -41,7 +39,7 @@ echo "  ✓ 校验通过 $(wc -l < "$ADD") 条"
 
 echo "== 3. 合并数据集 =="
 mkdir -p "$OUT"
-cat "$DATA/train.jsonl" "$DATA/btos-v3-additions.jsonl" > "$OUT/train.jsonl"
+cat "$DATA/train.jsonl" "$ADD" > "$OUT/train.jsonl"
 cp "$DATA/valid.jsonl" "$OUT/valid.jsonl"
 echo "  train $(wc -l < "$OUT/train.jsonl") 条 / valid $(wc -l < "$OUT/valid.jsonl") 条"
 
@@ -71,23 +69,23 @@ nohup "$PY" -m mlx_lm lora \
   --model "$MODEL" \
   --train --data "$OUT" \
   --adapter-path "$ADAPTER" \
-  --num-layers 16 --batch-size 1 --iters 920 \
+  --num-layers 16 --batch-size 1 --iters "$ITERS" \
   --max-seq-length 768 --grad-checkpoint \
   --save-every 50 --mask-prompt \
   --clear-cache-threshold 0.1 \
-  > /tmp/train_v3.log 2>&1 &
+  > /tmp/train_v4.log 2>&1 &
 
 PID=$!
 echo "  PID $PID"
-echo "  日志 /tmp/train_v3.log"
+echo "  日志 /tmp/train_v4.log"
 sleep 45
 
 if kill -0 "$PID" 2>/dev/null; then
   echo "  ✓ 45 秒后仍存活，训练已进入迭代"
   echo "----- 日志尾部 -----"
-  tail -n 15 /tmp/train_v3.log
+  tail -n 12 /tmp/train_v4.log
 else
   echo "  ✗ 进程已退出，日志尾部："
-  tail -n 30 /tmp/train_v3.log
+  tail -n 30 /tmp/train_v4.log
   exit 1
 fi
