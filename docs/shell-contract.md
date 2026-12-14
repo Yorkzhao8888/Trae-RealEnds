@@ -897,5 +897,72 @@ Shell.call<Method extends CapabilityMethod>(method: Method, args?: Input): Promi
 12. **租户边界**：一个 DyardOS 实例对应一个 `gatewayId`，不混多店；设备台账只在店根
     维护，DyardOS 不另建面向业务的设备台账。
 
+---
+
+## 40. 身份字段表（安全审计取证）
+
+> 本节为现状汇总，不引入新契约。回答一个审计问题：「壳会不会泄露登录凭据」。结论先行：**壳不实现用户身份，只保管设备令牌；用户身份字段（userId/sub、tenant、roles、expiresAt）由 OAS 签发与验签，壳只转发不缓存；device_token 只存在 secureStore 内部，access token 只放内存，任何接口、事件、诊断、日志都不返回令牌明文。**
+
+### 40.1 两类身份，两套字段
+
+| 身份 | 权威 | 壳的角色 | 字段来源 |
+|---|---|---|---|
+| 用户身份（登录） | OAS（`btos-oas-auth-protocol.md` §3 / §6） | 只保管、只转发，不裁决 | `sub` / `tenant` / `roles` / `exp` / `device_id` / `client_id` / `scope` |
+| 设备身份 | 云根/店根签发，壳本地保管 | 保管 `device_token` 并定时刷新 | `deviceId` / `owner` / `scopes` / `expiresAt` / `obtainedAt` |
+
+### 40.2 用户身份字段（OAS claims，壳只读）
+
+| 字段 | 含义 | 是否敏感 | 壳是否落盘 |
+|---|---|---|---|
+| `sub`（业务侧 userId） | OAS 用户唯一标识 | 是 | 否 |
+| `tenant` | 当前活跃租户 | 是 | 否 |
+| `roles` | 粗粒度角色 | 否 | 否 |
+| `exp` / `expiresAt` | 过期时间 | 否 | 仅内存 |
+| `device_id` | 会话设备绑定 | 是 | 否 |
+| `client_id` | 调用方标识 | 否 | 否 |
+| `scope` | 授权范围 | 否 | 否 |
+| `access_token` | 访问令牌 | **令牌** | 只放内存，不落 localStorage / IndexedDB |
+
+需要用户身份时走 OAS `/oauth/userinfo` 或云根接口，返回 `{ sub(userId), tenant, roles, exp }`；壳只转发，不缓存。壳内没有返回用户 access token 的接口。
+
+### 40.3 壳内身份接口与返回字段
+
+| 接口 / 事件 | 返回字段 | 明确不含 |
+|---|---|---|
+| `Shell.identity.current` | `{ identity: { deviceId, owner, scopes, expiresAt, source } \| null, backend }` | `token` / `accessToken` / `refreshToken` |
+| `Shell.identity.refresh` | 同一元数据（刷新成功后原样返回） | 同上 |
+| `shell:identity-changed` | `{ deviceId, owner, scopes, expiresAt, source }` | 同上 |
+| `shell:identity-expired` | `{ code, deviceId }` | 同上 |
+| `Shell.diagnostics()` | `{ version, bridge, brand, env, platform, online, capabilities, plugins, security: { secureStore, identity }, queue: { count, oldestAt }, events: [{ event, seq, at }], at }` | 令牌、设备唯一码、键名、队列请求体与 URL |
+| `uendos doctor --json` | 与 `diagnostics` 对齐的检查项 | 令牌 / 手机号打码，URL 去查询串 |
+
+> `identity.current` 是**设备身份**，字段集固定为 `deviceId / owner / scopes / expiresAt / source`（实现见 `shell-core/src/core.js` 的 `identityCurrent` / `identityMeta`）。用户身份的 `userId / tenant / roles` 不经过壳，由 OAS 验签后由资源服务器读取；壳不提供返回用户令牌的接口。
+
+### 40.4 令牌存储与生命周期
+
+| 项 | 规则 |
+|---|---|
+| `device_token` 存储位置 | 仅 `secureStore`（Keychain / Keystore；无原生后端时内存降级并如实上报 `◐`） |
+| 存储键 | `<prefix>:identity.device`；H5 不知道键名，`secureStore` 不提供枚举 |
+| 存储值 | `{ deviceId, token, owner, scopes, expiresAt, obtainedAt }` |
+| 用户 `access_token` | 只放内存；不落 `localStorage` / `sessionStorage` / `IndexedDB` |
+| `refresh_token` | 服务端存储，不下发到壳 |
+| 日志 / 事件 / 诊断 | 一律不含令牌、设备唯一码、键名 |
+
+### 40.5 审计取证路径（四条可核验断言）
+
+1. 调 `Shell.identity.current`，断言返回对象没有 `token` / `accessToken` 字段，`identity` 只含 `deviceId / owner / scopes / expiresAt / source`（§31.3，实现见 `shell-core/src/core.js`）。
+2. 调 `Shell.diagnostics()`，断言 `security` 只有 `{ secureStore, identity }`，`events` 只有 `event / seq / at`，不含 `data`、URL 与令牌（§28.2、§31.7）。
+3. 抓一次 `identity.refresh` 的请求与响应：令牌只出现在 `Authorization` 请求头与服务端响应体；壳写回 `secureStore` 后不再出现在任何返回值（§31.4、§31.5）。
+4. 检查 H5 可访问面：`secure.get` / `secure.set` / `secure.remove` 只按显式键操作、不提供枚举；`localStorage` / `sessionStorage` / `IndexedDB` 无令牌键（§30.3、§30.4）。
+
+### 40.6 禁止事项
+
+1. 任何接口、事件、诊断包、日志不得返回 `token` / `accessToken` / `refreshToken` 明文。
+2. 不得把 `access_token` 写入 `localStorage` / `sessionStorage` / `IndexedDB`。
+3. 不得把 `profile`、`caps.allow` 当身份或权限依据；权限矩阵归云根（§7 与 OAS §8）。
+4. 不得在壳内实现用户登录、OAuth 或角色判定（§31.9）。
+
+
 
 
