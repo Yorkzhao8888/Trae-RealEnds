@@ -16,20 +16,28 @@ echo "== 1. 环境自检 =="
 [ -f "$DATA/valid.jsonl" ] || fail "缺 $DATA/valid.jsonl（43 条验证集）"
 [ -d "$MODEL" ]           || fail "缺 4bit 模型 $MODEL"
 [ -x "$PY" ]              || fail "缺 mlx 环境 $PY"
-[ -n "${PAT:-}" ]         || fail "需要 PAT 环境变量，见调用命令"
 
 echo "  数据目录 $DATA"
 echo "  模型目录 $MODEL"
 echo "  基线 train $(wc -l < "$DATA/train.jsonl") 条"
 
-echo "== 2. 拉取 v3 增量 =="
-curl -fsSL -H "Authorization: Bearer $PAT" \
-  -o "$DATA/btos-v3-additions.jsonl" \
-  https://raw.githubusercontent.com/Yorkzhao8888/Trae-RealEnds/main/ai/btos-v3-additions-all.jsonl
+echo "== 2. 准备 v3 增量 =="
+ADD="$DATA/btos-v3-additions.jsonl"
+if [ -f "$ADD" ] && [ "$(shasum -a 256 "$ADD" | cut -c1-16)" = "$SHA_PREFIX" ]; then
+  echo "  本地已有增量文件，跳过下载"
+elif [ -n "${PAT:-}" ]; then
+  echo "  本地无文件，尝试从 GitHub 下载"
+  curl -fsSL --connect-timeout 15 -H "Authorization: Bearer $PAT" \
+    -o "$ADD" \
+    https://raw.githubusercontent.com/Yorkzhao8888/Trae-RealEnds/main/ai/btos-v3-additions-all.jsonl \
+    || fail "下载失败且本地无可用文件。请在能上网的机器上下载后 scp 到 $ADD"
+else
+  fail "缺 $ADD，且未提供 PAT。请先 scp 该文件到 $DATA/"
+fi
 
-GOT=$(shasum -a 256 "$DATA/btos-v3-additions.jsonl" | cut -c1-16)
+GOT=$(shasum -a 256 "$ADD" | cut -c1-16)
 [ "$GOT" = "$SHA_PREFIX" ] || fail "sha256 不符，期望 $SHA_PREFIX 实际 $GOT"
-echo "  ✓ 校验通过 $(wc -l < "$DATA/btos-v3-additions.jsonl") 条"
+echo "  ✓ 校验通过 $(wc -l < "$ADD") 条"
 
 echo "== 3. 合并数据集 =="
 mkdir -p "$OUT"
