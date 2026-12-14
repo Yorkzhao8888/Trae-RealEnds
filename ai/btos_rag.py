@@ -174,19 +174,62 @@ def build_messages(question, hits):
     ]
 
 
-def check_citations(answer, chunks):
-    """回答里出现的 [xxx §yyy] 锚点，必须在语料里真实存在。"""
-    anchors = {c["anchor"] for c in chunks}
-    files = {a.split(" §")[0] for a in anchors}
-    cited = re.findall(r"\[([^\[\]]{3,120}?)\]", answer)
+_SEC_NUM = re.compile(r"^\s*(\d+(?:\.\d+)?|[一二三四五六七八九十]+)")
+
+
+def _norm(s):
+    return re.sub(r"[\s（）()、,，.。/·—\-]+", "", s or "").lower()
+
+
+def _build_cite_index(chunks):
+    """把语料整理成 {文件名: {"hay": 文本指纹, "secs": 章节号集合}}，用于宽松校验。"""
+    index = {}
+    for c in chunks:
+        anchor = c["anchor"]
+        fname = anchor.split(" §")[0]
+        key = _norm(fname.rsplit("/", 1)[-1].replace(".md", ""))
+        slot = index.setdefault(key, {"hay": "", "secs": set()})
+        slot["hay"] += _norm(anchor + " " + c["text"][:300])
+        head = anchor.split(" §", 1)[1] if " §" in anchor else ""
+        for comp in head.split(" / "):
+            m = _SEC_NUM.match(comp)
+            if m:
+                slot["secs"].add(m.group(1))
+    return index
+
+
+def check_citations(answer, chunks, index=None):
+    """回答里的 [文件名 §章节] 引用是否能在语料中找到真实的文件与章节号。
+
+    模型很少逐字复述锚点，通常写成 `shell-contract.md §39`、
+    `某文档标题 §4.3`、`shell-contract.md §35, §39` 这些形态，因此按
+    「文件名或标题是否属于语料」+「章节号是否存在」两段宽松比对。
+    """
+    index = index or _build_cite_index(chunks)
     missing = []
-    for c in cited:
-        tok = c.strip()
-        if " §" in tok:
-            if tok not in anchors and tok.split(" §")[0] not in files:
-                missing.append(tok)
-        elif tok in files:
+    for raw in re.findall(r"\[([^\[\]]{3,160}?)\]", answer):
+        tok = raw.strip()
+        if not tok or "§" not in tok:
             continue
+        left, rest = tok.split("§", 1)
+        fkey = _norm(left.rsplit("/", 1)[-1].replace(".md", ""))
+        if not fkey:
+            continue
+        hit = None
+        if fkey in index:
+            hit = index[fkey]
+        else:
+            for key, slot in index.items():
+                if fkey and (fkey in slot["hay"] or key in fkey):
+                    hit = slot
+                    break
+        if hit is None:
+            missing.append(tok)
+            continue
+        secs = [m.group(1) for m in re.finditer(r"§?\s*(\d+(?:\.\d+)?|[一二三四五六七八九十]+)", rest)]
+        secs = [s for s in secs if s]
+        if secs and not any(s in hit["secs"] for s in secs):
+            missing.append(tok)
     return missing
 
 
@@ -196,6 +239,20 @@ if __name__ == "__main__":
         raise SystemExit(1)
     if sys.argv[1] == "build":
         build(sys.argv[2], sys.argv[3])
+    elif sys.argv[1] == "recheck":
+        chunks = [json.loads(l) for l in open(sys.argv[2], encoding="utf-8")]
+        index = _build_cite_index(chunks)
+        rows = [json.loads(l) for l in open(sys.argv[3], encoding="utf-8")]
+        bad = 0
+        for r in rows:
+            miss = check_citations(r.get("answer", ""), chunks, index)
+            r["bad_citations"] = miss
+            if miss:
+                bad += 1
+        with open(sys.argv[3], "w", encoding="utf-8") as f:
+            for r in rows:
+                f.write(json.dumps(r, ensure_ascii=False) + "\n")
+        print(f"{len(rows)} 条重算完成，存在可疑引用的 {bad} 条 -> {sys.argv[3]}")
     elif sys.argv[1] == "query":
         chunks = [json.loads(l) for l in open(sys.argv[2], encoding="utf-8")]
         q = sys.argv[3]
