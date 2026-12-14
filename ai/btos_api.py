@@ -30,14 +30,23 @@ RAG_K = int(os.environ.get("BTOS_RAG_K", "4"))
 RAG_ON = os.environ.get("BTOS_RAG", "on").lower() != "off"
 
 CHUNKS, INDEX, CITE_INDEX = [], None, None
-if RAG_ON and os.path.exists(CORPUS):
+
+
+def load_index():
+    """加载/重载语料，供启动与 /reload 共用。"""
+    global CHUNKS, INDEX, CITE_INDEX
+    CHUNKS, INDEX, CITE_INDEX = [], None, None
+    if not (RAG_ON and os.path.exists(CORPUS)):
+        return 0
     with open(CORPUS, encoding="utf-8") as f:
         CHUNKS = [json.loads(line) for line in f if line.strip()]
     INDEX = btos_rag.BM25(CHUNKS)
     CITE_INDEX = btos_rag._build_cite_index(CHUNKS)
-    print(f"[btos-api] RAG 已启用：{len(CHUNKS)} 块，k={RAG_K}")
-else:
-    print("[btos-api] RAG 未启用，退回纯系统提示")
+    return len(CHUNKS)
+
+
+_N = load_index()
+print(f"[btos-api] RAG {'已启用：' + str(_N) + ' 块' if _N else '未启用'}, k={RAG_K}")
 
 
 def load_system_prompt():
@@ -104,6 +113,9 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path.startswith("/health"):
             self._send(200, {"ok": True, "model": "btos-expert", "guard": MODE, "rag": len(CHUNKS)})
+        elif self.path.startswith("/reload"):
+            n = load_index()
+            self._send(200, {"ok": True, "rag": n})
         elif self.path.startswith("/v1/models"):
             self._send(200, {"object": "list", "data": [{"id": "btos-expert", "object": "model"}]})
         else:
