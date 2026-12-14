@@ -837,7 +837,8 @@ Shell.call<Method extends CapabilityMethod>(method: Method, args?: Input): Promi
 
 1. **定位**：DyardOS 是 BTOS 横切只读孪生层（视图），订阅 ThingOS/PlazOS/BoothOS/BXPOS/FinOS 五域
    的设备、场域、铺位、商品数据，聚合为大屏/仿真/跨域聚合只读接口。UendOS 壳是"人机边缘"，
-   负责界面、能力桥与入口分发；DyardOS 是 BTOS 的只读读侧，不持写权威、不反向写、不建业务表。
+   负责界面、能力桥与入口分发；DyardOS 对 BTOS 业务正本只读、不反向写、不建业务表，但它对自有
+   世界数据（世界坐标、空间拓扑、物物关系、孪生映射）持写权威，只是对消费方只暴露只读契约。
    两者不合并成一个产品，也不互相托管：壳不接管 BTOS 域编排，DyardOS 不接管 UI 与人类身份。
    （本条对齐 49 号《统一域模型 v1.0》与 v1.6《五层架构链路》；旧口径"物物引擎"已废止）
 
