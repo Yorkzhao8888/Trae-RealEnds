@@ -4,31 +4,45 @@
   "name": "知场",
   "code": "DBYP",
   "layer": "生态铺",
+  "role": "biz",
   "subjects": [
     "DP"
   ],
-  "duty": "场地铺：场所供给",
   "faces": {
     "E": [
       "propose",
       "draft",
       "simulate",
-      "notify",
-      "apply",
-      "approve",
-      "reject"
+      "notify"
     ],
     "M": [
       "apply",
       "approve",
       "reject"
+    ],
+    "O": [
+      "report",
+      "replay"
     ]
   },
+  "m": {
+    "post": "场域铺主事",
+    "duty": "工单优先级、停机窗口、资产调拨决策"
+  },
+  "e": {
+    "post": "场务巡检员",
+    "duty": "资产交付、占用记录、巡检、工单与验收单"
+  },
+  "o": {
+    "post": "场域铺运营人",
+    "duty": "资产可用率、停机影响、巡检闭环复盘"
+  },
+  "can": "M：场域铺主事（工单优先级、停机窗口、资产调拨决策）；E：场务巡检员（资产交付、占用记录、巡检、工单与验收单）",
+  "cannot": "不跨铺代答（跨铺只转问询）、只按挂牌价与价目、无证据不推进、越权即拒并留痕；不得对客户承诺交期、不得定价（交期承诺只归前店铺 DBBP 知购/ EBBP 知采）",
   "corpus_tags": [
     "ziway",
     "74-",
-    "73-",
-    "btos-"
+    "73-"
   ],
   "guard_allow": []
 }

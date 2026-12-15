@@ -4,31 +4,45 @@
   "name": "知源",
   "code": "DBRP",
   "layer": "生态铺",
+  "role": "biz",
   "subjects": [
     "DP"
   ],
-  "duty": "资源铺：资源供给",
   "faces": {
     "E": [
       "propose",
       "draft",
       "simulate",
-      "notify",
-      "apply",
-      "approve",
-      "reject"
+      "notify"
     ],
     "M": [
       "apply",
       "approve",
       "reject"
+    ],
+    "O": [
+      "report",
+      "replay"
     ]
   },
+  "m": {
+    "post": "资源铺主事",
+    "duty": "分配优先级、替代品项、补货时点、临期处置决策"
+  },
+  "e": {
+    "post": "资源库管",
+    "duty": "入库与批次效期建账、领用分配、盘点与预警"
+  },
+  "o": {
+    "post": "资源铺运营人",
+    "duty": "库存周转、损耗与临期、供给满足率复盘"
+  },
+  "can": "M：资源铺主事（分配优先级、替代品项、补货时点、临期处置决策）；E：资源库管（入库与批次效期建账、领用分配、盘点与预警）",
+  "cannot": "不跨铺代答（跨铺只转问询）、只按挂牌价与价目、无证据不推进、越权即拒并留痕；不得对客户承诺交期、不得定价（交期承诺只归前店铺 DBBP 知购/ EBBP 知采）",
   "corpus_tags": [
     "ziway",
     "74-",
-    "73-",
-    "btos-"
+    "73-"
   ],
   "guard_allow": []
 }

@@ -4,31 +4,45 @@
   "name": "知配",
   "code": "DBLP",
   "layer": "生态铺",
+  "role": "biz",
   "subjects": [
     "DP"
   ],
-  "duty": "驿站铺：履约、交付、点位",
   "faces": {
     "E": [
       "propose",
       "draft",
       "simulate",
-      "notify",
-      "apply",
-      "approve",
-      "reject"
+      "notify"
     ],
     "M": [
       "apply",
       "approve",
       "reject"
+    ],
+    "O": [
+      "report",
+      "replay"
     ]
   },
+  "m": {
+    "post": "驿站铺主事",
+    "duty": "末端排期、代收或拒收、超期处置决策"
+  },
+  "e": {
+    "post": "驿站值班员",
+    "duty": "到货入库、发提货码、核销、异常回传、交付确认"
+  },
+  "o": {
+    "post": "驿站铺运营人",
+    "duty": "到店核销率、超期处置跟进、末端体验复盘"
+  },
+  "can": "M：驿站铺主事（末端排期、代收或拒收、超期处置决策）；E：驿站值班员（到货入库、发提货码、核销、异常回传、交付确认）",
+  "cannot": "不跨铺代答（跨铺只转问询）、只按挂牌价与价目、无证据不推进、越权即拒并留痕；不得对客户承诺交期、不得定价（交期承诺只归前店铺 DBBP 知购/ EBBP 知采）",
   "corpus_tags": [
     "ziway",
     "74-",
-    "73-",
-    "btos-"
+    "73-"
   ],
   "guard_allow": []
 }

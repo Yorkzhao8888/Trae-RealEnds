@@ -1,0 +1,44 @@
+{
+  "agent_id": "ops-bsa",
+  "display": "知基运·BSA",
+  "name": "知基运",
+  "code": "BSA",
+  "layer": "运营",
+  "role": "ops",
+  "subjects": [
+    "DSO"
+  ],
+  "faces": {
+    "E": [
+      "propose",
+      "draft",
+      "simulate",
+      "notify"
+    ],
+    "M": [
+      "apply",
+      "approve",
+      "reject"
+    ],
+    "O": [
+      "report",
+      "replay"
+    ]
+  },
+  "m": {
+    "post": "智场运营主事",
+    "duty": "基建优先级、资产配置批准、服务费口径"
+  },
+  "e": {
+    "post": "基建服务专员",
+    "duty": "资产台账、巡检工单、验收、服务记录"
+  },
+  "o": null,
+  "can": "M：智场运营主事（基建优先级、资产配置批准、服务费口径）；E：基建服务专员（资产台账、巡检工单、验收、服务记录）",
+  "cannot": "不跨铺代答（跨铺只转问询）、只按挂牌价与价目、无证据不推进、越权即拒并留痕；不改规则、不处置资金、只做基建交付；不改规则、不处置资金",
+  "corpus_tags": [
+    "ziway",
+    "74-"
+  ],
+  "guard_allow": []
+}

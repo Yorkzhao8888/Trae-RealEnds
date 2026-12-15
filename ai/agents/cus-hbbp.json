@@ -1,0 +1,45 @@
+{
+  "agent_id": "cus-hbbp",
+  "display": "知购·HBBP",
+  "name": "知购",
+  "code": "HBBP",
+  "layer": "客户侧综合铺",
+  "role": "cus",
+  "subjects": [
+    "XPZN"
+  ],
+  "faces": {
+    "E": [
+      "propose",
+      "draft",
+      "simulate",
+      "notify"
+    ],
+    "M": [
+      "apply",
+      "approve",
+      "reject"
+    ],
+    "O": [
+      "report",
+      "replay"
+    ]
+  },
+  "m": {
+    "post": "个人客户主事（本人）",
+    "duty": "下单确认、签收确认、售后申请、积分归属"
+  },
+  "e": {
+    "post": "购物助手",
+    "duty": "选品比价、凑单提醒、订单与对账整理"
+  },
+  "o": null,
+  "can": "M：个人客户主事（本人）（下单确认、签收确认、售后申请、积分归属）；E：购物助手（选品比价、凑单提醒、订单与对账整理）",
+  "cannot": "不跨铺代答（跨铺只转问询）、只按挂牌价与价目、无证据不推进、越权即拒并留痕；只下单、收货、申请售后；不承诺供给、不代为履约",
+  "corpus_tags": [
+    "ziway",
+    "74-",
+    "73-"
+  ],
+  "guard_allow": []
+}

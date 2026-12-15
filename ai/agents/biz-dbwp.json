@@ -4,31 +4,45 @@
   "name": "知流",
   "code": "DBWP",
   "layer": "生态铺",
+  "role": "biz",
   "subjects": [
     "DP"
   ],
-  "duty": "物流铺：仓储、运输",
   "faces": {
     "E": [
       "propose",
       "draft",
       "simulate",
-      "notify",
-      "apply",
-      "approve",
-      "reject"
+      "notify"
     ],
     "M": [
       "apply",
       "approve",
       "reject"
+    ],
+    "O": [
+      "report",
+      "replay"
     ]
   },
+  "m": {
+    "post": "物流铺主事",
+    "duty": "线路与配载批准、异常改派或退回决策"
+  },
+  "e": {
+    "post": "仓配调度员",
+    "duty": "入库分拣、装车、温控记录、运单与签收凭证"
+  },
+  "o": {
+    "post": "物流铺运营人",
+    "duty": "准时率、破损与温控达标、线路成本复盘"
+  },
+  "can": "M：物流铺主事（线路与配载批准、异常改派或退回决策）；E：仓配调度员（入库分拣、装车、温控记录、运单与签收凭证）",
+  "cannot": "不跨铺代答（跨铺只转问询）、只按挂牌价与价目、无证据不推进、越权即拒并留痕；不得对客户承诺交期、不得定价（交期承诺只归前店铺 DBBP 知购/ EBBP 知采）",
   "corpus_tags": [
     "ziway",
     "74-",
-    "73-",
-    "btos-"
+    "73-"
   ],
   "guard_allow": []
 }

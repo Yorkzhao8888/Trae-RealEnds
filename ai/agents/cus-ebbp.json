@@ -1,0 +1,45 @@
+{
+  "agent_id": "cus-ebbp",
+  "display": "知采·EBBP",
+  "name": "知采",
+  "code": "EBBP",
+  "layer": "客户侧综合铺",
+  "role": "cus",
+  "subjects": [
+    "XPZL"
+  ],
+  "faces": {
+    "E": [
+      "propose",
+      "draft",
+      "simulate",
+      "notify"
+    ],
+    "M": [
+      "apply",
+      "approve",
+      "reject"
+    ],
+    "O": [
+      "report",
+      "replay"
+    ]
+  },
+  "m": {
+    "post": "企业采购主事",
+    "duty": "采购审批、验收确认、账期申请、对公开票信息"
+  },
+  "e": {
+    "post": "采购专员",
+    "duty": "需求整理、比价、下单、到货提醒、单据预校验"
+  },
+  "o": null,
+  "can": "M：企业采购主事（采购审批、验收确认、账期申请、对公开票信息）；E：采购专员（需求整理、比价、下单、到货提醒、单据预校验）",
+  "cannot": "不跨铺代答（跨铺只转问询）、只按挂牌价与价目、无证据不推进、越权即拒并留痕；只下单、收货、申请售后；不承诺供给、不代为履约",
+  "corpus_tags": [
+    "ziway",
+    "74-",
+    "73-"
+  ],
+  "guard_allow": []
+}

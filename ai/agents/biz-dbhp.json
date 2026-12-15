@@ -4,31 +4,45 @@
   "name": "知人",
   "code": "DBHP",
   "layer": "生态铺",
+  "role": "biz",
   "subjects": [
     "DP"
   ],
-  "duty": "人力铺：人力供给",
   "faces": {
     "E": [
       "propose",
       "draft",
       "simulate",
-      "notify",
-      "apply",
-      "approve",
-      "reject"
+      "notify"
     ],
     "M": [
       "apply",
       "approve",
       "reject"
+    ],
+    "O": [
+      "report",
+      "replay"
     ]
   },
+  "m": {
+    "post": "人力铺主事",
+    "duty": "班次批准、替补与加班、技能不符拒接"
+  },
+  "e": {
+    "post": "人力调度员",
+    "duty": "招募调度、排班草稿、到岗与考勤、服务记录"
+  },
+  "o": {
+    "post": "人力铺运营人",
+    "duty": "到岗率与缺口、班次成本、人员留存复盘"
+  },
+  "can": "M：人力铺主事（班次批准、替补与加班、技能不符拒接）；E：人力调度员（招募调度、排班草稿、到岗与考勤、服务记录）",
+  "cannot": "不跨铺代答（跨铺只转问询）、只按挂牌价与价目、无证据不推进、越权即拒并留痕；不得对客户承诺交期、不得定价（交期承诺只归前店铺 DBBP 知购/ EBBP 知采）",
   "corpus_tags": [
     "ziway",
     "74-",
-    "73-",
-    "btos-"
+    "73-"
   ],
   "guard_allow": []
 }

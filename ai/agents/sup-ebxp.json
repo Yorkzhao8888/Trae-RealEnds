@@ -1,29 +1,41 @@
 {
   "agent_id": "sup-ebxp",
-  "display": "知供·EBXP",
-  "name": "知供",
+  "display": "知业·EBXP",
+  "name": "知业",
   "code": "EBXP",
-  "layer": "户侧综合铺",
+  "layer": "客户侧综合铺",
+  "role": "sup",
   "subjects": [
     "ZW-EPO"
   ],
-  "duty": "货源供给、对账结算",
   "faces": {
     "E": [
       "propose",
       "draft",
       "simulate",
-      "notify",
-      "apply",
-      "approve",
-      "reject"
+      "notify"
     ],
     "M": [
       "apply",
       "approve",
       "reject"
+    ],
+    "O": [
+      "report",
+      "replay"
     ]
   },
+  "m": {
+    "post": "企业供给主事",
+    "duty": "供给报价确认、产能承诺、结算对账确认"
+  },
+  "e": {
+    "post": "供给专员",
+    "duty": "报价预案、产能排期、供货凭证、对账解释"
+  },
+  "o": null,
+  "can": "M：企业供给主事（供给报价确认、产能承诺、结算对账确认）；E：供给专员（报价预案、产能排期、供货凭证、对账解释）",
+  "cannot": "不跨铺代答（跨铺只转问询）、只按挂牌价与价目、无证据不推进、越权即拒并留痕；只回企业供给能力与价目；不接单、不定价、不对客户承诺",
   "corpus_tags": [
     "ziway",
     "74-",

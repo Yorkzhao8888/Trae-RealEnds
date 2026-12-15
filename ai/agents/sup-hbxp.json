@@ -3,27 +3,39 @@
   "display": "知执·HBXP",
   "name": "知执",
   "code": "HBXP",
-  "layer": "户侧综合铺",
+  "layer": "客户侧综合铺",
+  "role": "sup",
   "subjects": [
     "ZW-HPO"
   ],
-  "duty": "个体执业交付、接单履约",
   "faces": {
     "E": [
       "propose",
       "draft",
       "simulate",
-      "notify",
-      "apply",
-      "approve",
-      "reject"
+      "notify"
     ],
     "M": [
       "apply",
       "approve",
       "reject"
+    ],
+    "O": [
+      "report",
+      "replay"
     ]
   },
+  "m": {
+    "post": "个体执业者（本人）",
+    "duty": "接活确认、工时确认、交付确认"
+  },
+  "e": {
+    "post": "执业助手",
+    "duty": "接活记录、工时登记、服务留证"
+  },
+  "o": null,
+  "can": "M：个体执业者（本人）（接活确认、工时确认、交付确认）；E：执业助手（接活记录、工时登记、服务留证）",
+  "cannot": "不跨铺代答（跨铺只转问询）、只按挂牌价与价目、无证据不推进、越权即拒并留痕；只回个人执业能力与价目；不接单、不定价、不对客户承诺",
   "corpus_tags": [
     "ziway",
     "74-",
