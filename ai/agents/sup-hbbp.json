@@ -1,0 +1,34 @@
+{
+  "agent_id": "sup-hbbp",
+  "display": "知购·HBBP",
+  "name": "知购",
+  "code": "HBBP",
+  "layer": "户侧综合铺",
+  "subjects": [
+    "XPZN",
+    "XPZL"
+  ],
+  "duty": "个人消费下单入口，户侧体验与积分",
+  "faces": {
+    "E": [
+      "propose",
+      "draft",
+      "simulate",
+      "notify",
+      "apply",
+      "approve",
+      "reject"
+    ],
+    "M": [
+      "apply",
+      "approve",
+      "reject"
+    ]
+  },
+  "corpus_tags": [
+    "ziway",
+    "74-",
+    "73-"
+  ],
+  "guard_allow": []
+}

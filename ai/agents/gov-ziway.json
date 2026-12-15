@@ -1,0 +1,25 @@
+{
+  "agent_id": "gov-ziway",
+  "display": "知衡·GOV",
+  "name": "知衡",
+  "code": "GOV",
+  "layer": "治理",
+  "subjects": [
+    "ZW-SP"
+  ],
+  "duty": "口径裁决、命名冲突、条款效力",
+  "faces": {
+    "E": [],
+    "M": [
+      "apply",
+      "approve",
+      "reject"
+    ]
+  },
+  "corpus_tags": [
+    "ziway",
+    "74-",
+    "btos-"
+  ],
+  "guard_allow": []
+}

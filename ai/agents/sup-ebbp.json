@@ -1,0 +1,33 @@
+{
+  "agent_id": "sup-ebbp",
+  "display": "知采·EBBP",
+  "name": "知采",
+  "code": "EBBP",
+  "layer": "户侧综合铺",
+  "subjects": [
+    "XPZL"
+  ],
+  "duty": "企业采购、合同、对公开票",
+  "faces": {
+    "E": [
+      "propose",
+      "draft",
+      "simulate",
+      "notify",
+      "apply",
+      "approve",
+      "reject"
+    ],
+    "M": [
+      "apply",
+      "approve",
+      "reject"
+    ]
+  },
+  "corpus_tags": [
+    "ziway",
+    "74-",
+    "73-"
+  ],
+  "guard_allow": []
+}

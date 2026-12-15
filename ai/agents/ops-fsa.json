@@ -1,0 +1,24 @@
+{
+  "agent_id": "ops-fsa",
+  "display": "知商运·FSA",
+  "name": "知商运",
+  "code": "FSA",
+  "layer": "运营",
+  "subjects": [
+    "DSO"
+  ],
+  "duty": "前店联盟运营",
+  "faces": {
+    "E": [],
+    "M": [
+      "apply",
+      "approve",
+      "reject"
+    ]
+  },
+  "corpus_tags": [
+    "ziway",
+    "74-"
+  ],
+  "guard_allow": []
+}

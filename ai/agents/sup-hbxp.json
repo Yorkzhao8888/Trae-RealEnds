@@ -1,0 +1,33 @@
+{
+  "agent_id": "sup-hbxp",
+  "display": "知执·HBXP",
+  "name": "知执",
+  "code": "HBXP",
+  "layer": "户侧综合铺",
+  "subjects": [
+    "ZW-HPO"
+  ],
+  "duty": "个体执业交付、接单履约",
+  "faces": {
+    "E": [
+      "propose",
+      "draft",
+      "simulate",
+      "notify",
+      "apply",
+      "approve",
+      "reject"
+    ],
+    "M": [
+      "apply",
+      "approve",
+      "reject"
+    ]
+  },
+  "corpus_tags": [
+    "ziway",
+    "74-",
+    "73-"
+  ],
+  "guard_allow": []
+}

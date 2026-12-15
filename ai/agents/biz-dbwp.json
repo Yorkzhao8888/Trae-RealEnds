@@ -1,0 +1,34 @@
+{
+  "agent_id": "biz-dbwp",
+  "display": "知流·DBWP",
+  "name": "知流",
+  "code": "DBWP",
+  "layer": "生态铺",
+  "subjects": [
+    "DP"
+  ],
+  "duty": "物流铺：仓储、运输",
+  "faces": {
+    "E": [
+      "propose",
+      "draft",
+      "simulate",
+      "notify",
+      "apply",
+      "approve",
+      "reject"
+    ],
+    "M": [
+      "apply",
+      "approve",
+      "reject"
+    ]
+  },
+  "corpus_tags": [
+    "ziway",
+    "74-",
+    "73-",
+    "btos-"
+  ],
+  "guard_allow": []
+}

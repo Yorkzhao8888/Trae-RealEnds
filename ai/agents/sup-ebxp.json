@@ -1,0 +1,33 @@
+{
+  "agent_id": "sup-ebxp",
+  "display": "知供·EBXP",
+  "name": "知供",
+  "code": "EBXP",
+  "layer": "户侧综合铺",
+  "subjects": [
+    "ZW-EPO"
+  ],
+  "duty": "货源供给、对账结算",
+  "faces": {
+    "E": [
+      "propose",
+      "draft",
+      "simulate",
+      "notify",
+      "apply",
+      "approve",
+      "reject"
+    ],
+    "M": [
+      "apply",
+      "approve",
+      "reject"
+    ]
+  },
+  "corpus_tags": [
+    "ziway",
+    "74-",
+    "73-"
+  ],
+  "guard_allow": []
+}

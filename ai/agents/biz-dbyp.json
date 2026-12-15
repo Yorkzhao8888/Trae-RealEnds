@@ -1,0 +1,34 @@
+{
+  "agent_id": "biz-dbyp",
+  "display": "知场·DBYP",
+  "name": "知场",
+  "code": "DBYP",
+  "layer": "生态铺",
+  "subjects": [
+    "DP"
+  ],
+  "duty": "场地铺：场所供给",
+  "faces": {
+    "E": [
+      "propose",
+      "draft",
+      "simulate",
+      "notify",
+      "apply",
+      "approve",
+      "reject"
+    ],
+    "M": [
+      "apply",
+      "approve",
+      "reject"
+    ]
+  },
+  "corpus_tags": [
+    "ziway",
+    "74-",
+    "73-",
+    "btos-"
+  ],
+  "guard_allow": []
+}

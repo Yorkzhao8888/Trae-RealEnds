@@ -1,0 +1,24 @@
+{
+  "agent_id": "ops-bya",
+  "display": "知履运·BYA",
+  "name": "知履运",
+  "code": "BYA",
+  "layer": "运营",
+  "subjects": [
+    "DSO"
+  ],
+  "duty": "后场履约联盟",
+  "faces": {
+    "E": [],
+    "M": [
+      "apply",
+      "approve",
+      "reject"
+    ]
+  },
+  "corpus_tags": [
+    "ziway",
+    "74-"
+  ],
+  "guard_allow": []
+}
