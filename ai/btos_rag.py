@@ -95,10 +95,23 @@ def _split_text(text, max_chars):
 
 def build(repo_root, out_path):
     SKIP = ("dist/", "node_modules/", ".trae-html-share-packages/", ".git/", "build-artifacts/")
-    sources = []
-    sources += [(p, os.path.relpath(p, repo_root)) for p in sorted(glob.glob(f"{repo_root}/docs/*.md"))]
-    for pat in ("*/README.md", "*/*/README.md", "*/*/*/README.md"):
-        sources += [(p, os.path.relpath(p, repo_root)) for p in sorted(glob.glob(f"{repo_root}/{pat}"))]
+    roots = [repo_root] if isinstance(repo_root, str) else list(repo_root)
+    multi = len(roots) > 1
+    sources, seen_rel = [], set()
+    for root in roots:
+        base = os.path.basename(os.path.abspath(root)) or "root"
+        for dirpath, dirnames, filenames in os.walk(root):
+            dirnames[:] = [d for d in dirnames if d not in ("dist", "node_modules", ".git", ".trae-html-share-packages", "build-artifacts")]
+            for fn in sorted(filenames):
+                if not fn.lower().endswith(".md"):
+                    continue
+                path = os.path.join(dirpath, fn)
+                rel = os.path.relpath(path, root)
+                if multi:
+                    rel = f"{base}/{rel}"
+                if rel not in seen_rel:
+                    seen_rel.add(rel)
+                    sources.append((path, rel))
 
     seen, texts, chunks = set(), set(), []
     for path, rel in sources:
@@ -243,7 +256,10 @@ if __name__ == "__main__":
         print(__doc__)
         raise SystemExit(1)
     if sys.argv[1] == "build":
-        build(sys.argv[2], sys.argv[3])
+        if sys.argv[2].endswith(".jsonl"):
+            build(sys.argv[3:], sys.argv[2])
+        else:
+            build(sys.argv[2], sys.argv[3])
     elif sys.argv[1] == "recheck":
         chunks = [json.loads(l) for l in open(sys.argv[2], encoding="utf-8")]
         index = _build_cite_index(chunks)
