@@ -50,9 +50,16 @@ AGENTS, CARDS = {}, []
 
 
 def load_agents():
-    """加载 agent profile，文件名即 agent_id。"""
+    """加载 agent profile。目录：逐文件读取；单个 .json：按 bundle 读取。"""
     global AGENTS
     AGENTS = {}
+    if AGENT_DIR.endswith(".json"):
+        try:
+            with open(AGENT_DIR, encoding="utf-8") as f:
+                AGENTS = json.load(f)
+        except (OSError, ValueError):
+            AGENTS = {}
+        return len(AGENTS)
     for p in sorted(glob.glob(os.path.join(AGENT_DIR, "*.json"))):
         try:
             with open(p, encoding="utf-8") as f:
