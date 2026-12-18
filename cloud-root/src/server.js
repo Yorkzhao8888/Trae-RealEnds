@@ -159,7 +159,7 @@ export function createCloud({ dbPath = ':memory:', token = TOKEN, adminToken = A
         const body = await readBody(req);
         if (!body.storeId || !Array.isArray(body.events)) return json(res, 400, { ok: false, code: 'bad_request' });
 
-        const r = applyEvents(db, String(body.storeId), body.events);
+        const r = applyEvents(db, String(body.storeId), body.events, tenantOf(req) || String(body.tenantId || ''));
         if (!r.ok) {
           return json(res, 409, {
             ok: false,
@@ -177,7 +177,7 @@ export function createCloud({ dbPath = ':memory:', token = TOKEN, adminToken = A
 
       // 下行：商品/价格增量
       if (req.method === 'GET' && path === '/cloud/catalog') {
-        const r = catalogSince(db, url.searchParams.get('since') || 0);
+        const r = catalogSince(db, url.searchParams.get('since') || 0, 200, tenantOf(req) || String(url.searchParams.get('tenantId') || ''));
         return json(res, 200, { ok: true, ...r });
       }
 
@@ -185,14 +185,14 @@ export function createCloud({ dbPath = ':memory:', token = TOKEN, adminToken = A
       if (req.method === 'POST' && path === '/cloud/catalog') {
         const body = await readBody(req);
         const items = Array.isArray(body.items) ? body.items : [body];
-        const n = upsertCatalog(db, items);
+        const n = upsertCatalog(db, items, tenantOf(req) || String(body.tenantId || ''));
         return json(res, 200, { ok: true, written: n });
       }
 
       // 管理：设云根库存（对账基准）
       if (req.method === 'POST' && path === '/cloud/stock') {
         const body = await readBody(req);
-        if (!setStock(db, body.sku, body.onHand)) return json(res, 400, { ok: false, code: 'bad_request' });
+        if (!setStock(db, body.sku, body.onHand, tenantOf(req) || String(body.tenantId || ''))) return json(res, 400, { ok: false, code: 'bad_request' });
         return json(res, 200, { ok: true, sku: body.sku, onHand: Number(body.onHand) });
       }
 
@@ -200,7 +200,7 @@ export function createCloud({ dbPath = ':memory:', token = TOKEN, adminToken = A
       if (req.method === 'GET' && path === '/cloud/events') {
         const storeId = url.searchParams.get('storeId');
         if (!storeId) return json(res, 400, { ok: false, code: 'bad_request' });
-        return json(res, 200, { ok: true, events: listEvents(db, storeId, Number(url.searchParams.get('limit')) || 100) });
+        return json(res, 200, { ok: true, events: listEvents(db, storeId, Number(url.searchParams.get('limit')) || 100, tenantOf(req) || String(url.searchParams.get('tenantId') || '')) });
       }
 
       return json(res, 404, { ok: false, code: 'not_found' });

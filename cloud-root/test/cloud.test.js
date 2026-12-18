@@ -103,3 +103,39 @@ test('商品读模型：since 游标 + 下架/删除可见', async () => {
   assert.equal(empty.body.cursor, 21);
   await app.close();
 });
+
+// 多租户：同 store_id、同 seq、同 sku 的两租户互不影响。
+test('多租户隔离：同店同码不串账', async () => {
+  const { app, api } = await boot();
+
+  const w1 = await api('POST', '/cloud/events', {
+    tenantId: 't1', storeId: 'S1',
+    events: [{ seq: 1, type: 'stock.inc', data: { sku: 'A', qty: 5 } }],
+  });
+  const w2 = await api('POST', '/cloud/events', {
+    tenantId: 't2', storeId: 'S1',
+    events: [{ seq: 1, type: 'stock.inc', data: { sku: 'A', qty: 2 } }],
+  });
+  assert.equal(w1.status, 200);
+  assert.equal(w2.status, 200, '同 seq 在不同租户下不应判为重复');
+
+  const d1 = await api('POST', '/cloud/events', {
+    tenantId: 't1', storeId: 'S1',
+    events: [{ seq: 2, type: 'stock.dec', data: { sku: 'A', qty: 4 } }],
+  });
+  assert.equal(d1.status, 200, 't1 有 5，扣 4 应成功');
+
+  const d2 = await api('POST', '/cloud/events', {
+    tenantId: 't2', storeId: 'S1',
+    events: [{ seq: 2, type: 'stock.dec', data: { sku: 'A', qty: 3 } }],
+  });
+  assert.equal(d2.status, 409, 't2 只有 2，扣 3 应冲突');
+
+  await api('POST', '/cloud/catalog', { tenantId: 't1', items: [{ sku: 'X', name: 'x', price: 100 }] });
+  const c1 = await api('GET', '/cloud/catalog?since=0&tenantId=t1');
+  const c2 = await api('GET', '/cloud/catalog?since=0&tenantId=t2');
+  assert.equal(c1.body.items.length, 1);
+  assert.equal(c2.body.items.length, 0, 't2 不应看到 t1 的商品');
+
+  await app.close();
+});

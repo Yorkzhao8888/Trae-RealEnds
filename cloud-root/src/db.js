@@ -4,9 +4,9 @@ import { createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 
 const SCHEMA = `
-CREATE TABLE IF NOT EXISTS cloud_events (store_id TEXT NOT NULL, seq INTEGER NOT NULL, type TEXT NOT NULL, payload TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (store_id, seq));
-CREATE TABLE IF NOT EXISTS stock (sku TEXT PRIMARY KEY, on_hand INTEGER NOT NULL DEFAULT 0);
-CREATE TABLE IF NOT EXISTS catalog (sku TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '', price INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'on', updated_at INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS cloud_events (tenant_id TEXT NOT NULL DEFAULT '', store_id TEXT NOT NULL, seq INTEGER NOT NULL, type TEXT NOT NULL, payload TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (tenant_id, store_id, seq));
+CREATE TABLE IF NOT EXISTS stock (tenant_id TEXT NOT NULL DEFAULT '', sku TEXT NOT NULL, on_hand INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (tenant_id, sku));
+CREATE TABLE IF NOT EXISTS catalog (tenant_id TEXT NOT NULL DEFAULT '', sku TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', price INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'on', updated_at INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (tenant_id, sku));
 CREATE TABLE IF NOT EXISTS tenants (id TEXT PRIMARY KEY, name TEXT NOT NULL, plan TEXT NOT NULL DEFAULT 'starter', seats INTEGER NOT NULL DEFAULT 5, stores INTEGER NOT NULL DEFAULT 1, expires INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS grants (tenant_id TEXT NOT NULL, brand TEXT NOT NULL, ends TEXT NOT NULL DEFAULT '[]', at INTEGER NOT NULL, PRIMARY KEY (tenant_id, brand));
 CREATE TABLE IF NOT EXISTS activations (tenant_id TEXT NOT NULL, device_id TEXT NOT NULL, platform TEXT NOT NULL DEFAULT '', at INTEGER NOT NULL, revoked_at INTEGER, PRIMARY KEY (tenant_id, device_id));
@@ -15,23 +15,46 @@ CREATE TABLE IF NOT EXISTS downloads (item_id TEXT NOT NULL, channel TEXT NOT NU
 CREATE TABLE IF NOT EXISTS rollouts (item_id TEXT PRIMARY KEY, percent INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL);
 `;
 
+// 多租户迁移：旧库的业务表没有 tenant_id，重建成带租户主键的表，旧行归入 '' 租户。
+function migrate(db) {
+  const cols = db.prepare('PRAGMA table_info(cloud_events)').all().map((c) => c.name);
+  if (cols.includes('tenant_id')) return;
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    db.exec(`CREATE TABLE cloud_events_new (tenant_id TEXT NOT NULL DEFAULT '', store_id TEXT NOT NULL, seq INTEGER NOT NULL, type TEXT NOT NULL, payload TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (tenant_id, store_id, seq));
+      INSERT INTO cloud_events_new (tenant_id, store_id, seq, type, payload, at) SELECT '', store_id, seq, type, payload, at FROM cloud_events;
+      DROP TABLE cloud_events; ALTER TABLE cloud_events_new RENAME TO cloud_events;
+      CREATE TABLE stock_new (tenant_id TEXT NOT NULL DEFAULT '', sku TEXT NOT NULL, on_hand INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (tenant_id, sku));
+      INSERT INTO stock_new (tenant_id, sku, on_hand) SELECT '', sku, on_hand FROM stock;
+      DROP TABLE stock; ALTER TABLE stock_new RENAME TO stock;
+      CREATE TABLE catalog_new (tenant_id TEXT NOT NULL DEFAULT '', sku TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', price INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'on', updated_at INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (tenant_id, sku));
+      INSERT INTO catalog_new (tenant_id, sku, name, price, status, updated_at) SELECT '', sku, name, price, status, updated_at FROM catalog;
+      DROP TABLE catalog; ALTER TABLE catalog_new RENAME TO catalog;`);
+    db.exec('COMMIT');
+  } catch (e) {
+    db.exec('ROLLBACK');
+    throw e;
+  }
+}
+
 export function openDb(path = ':memory:') {
   const db = new DatabaseSync(path);
   db.exec(SCHEMA);
+  migrate(db);
   return db;
 }
 
-function lastSeq(db, storeId) {
-  const row = db.prepare('SELECT MAX(seq) AS m FROM cloud_events WHERE store_id = ?').get(storeId);
+function lastSeq(db, storeId, tenantId = '') {
+  const row = db.prepare('SELECT MAX(seq) AS m FROM cloud_events WHERE tenant_id = ? AND store_id = ?').get(tenantId, storeId);
   return Number(row && row.m) || 0;
 }
 
 // 云根权威判定：库存不足、对账不符都返回冲突（对应 409）。
-function checkConflict(db, ev) {
+function checkConflict(db, ev, tenantId = '') {
   const d = ev.data || {};
   if (ev.type === 'stock.dec') {
     const sku = String(d.sku || '');
-    const row = db.prepare('SELECT on_hand FROM stock WHERE sku = ?').get(sku);
+    const row = db.prepare('SELECT on_hand FROM stock WHERE tenant_id = ? AND sku = ?').get(tenantId, sku);
     const onHand = row ? Number(row.on_hand) : 0;
     const qty = Number(d.qty);
     if (onHand < qty) return { reason: `云根库存不足：${sku} 现有 ${onHand}，需 ${qty}`, onHand };
@@ -44,22 +67,22 @@ function checkConflict(db, ev) {
   return null;
 }
 
-function applyEffect(db, ev) {
+function applyEffect(db, ev, tenantId = '') {
   const d = ev.data || {};
   if (ev.type !== 'stock.dec' && ev.type !== 'stock.inc') return;
   const sku = String(d.sku || '');
   const qty = Number(d.qty) || 0;
   const delta = ev.type === 'stock.dec' ? -qty : qty;
-  const row = db.prepare('SELECT on_hand FROM stock WHERE sku = ?').get(sku);
-  if (row) db.prepare('UPDATE stock SET on_hand = on_hand + ? WHERE sku = ?').run(delta, sku);
-  else db.prepare('INSERT INTO stock (sku, on_hand) VALUES (?, ?)').run(sku, delta);
+  const row = db.prepare('SELECT on_hand FROM stock WHERE tenant_id = ? AND sku = ?').get(tenantId, sku);
+  if (row) db.prepare('UPDATE stock SET on_hand = on_hand + ? WHERE tenant_id = ? AND sku = ?').run(delta, tenantId, sku);
+  else db.prepare('INSERT INTO stock (tenant_id, sku, on_hand) VALUES (?, ?, ?)').run(tenantId, sku, delta);
 }
 
 /**
  * 收一批上行事件。按 (storeId, seq) 幂等；遇到冲突就停在冲突事件之前。
  * 返回 { ok, applied, replayed, cursor } 或 { ok:false, conflict:{seq, reason, onHand?}, applied, replayed, cursor }
  */
-export function applyEvents(db, storeId, events = []) {
+export function applyEvents(db, storeId, events = [], tenantId = '') {
   let applied = 0;
   let replayed = 0;
 
@@ -68,24 +91,24 @@ export function applyEvents(db, storeId, events = []) {
     for (const ev of events) {
       const seq = Number(ev && ev.seq);
       if (!Number.isInteger(seq) || seq <= 0) continue;
-      const seen = db.prepare('SELECT 1 FROM cloud_events WHERE store_id = ? AND seq = ?').get(storeId, seq);
+      const seen = db.prepare('SELECT 1 FROM cloud_events WHERE tenant_id = ? AND store_id = ? AND seq = ?').get(tenantId, storeId, seq);
       if (seen) { replayed++; continue; }
 
-      const hit = checkConflict(db, ev);
+      const hit = checkConflict(db, ev, tenantId);
       if (hit) {
         // 冲突前已应用的事件必须落库，不能因为一条冲突整批回滚
-        const cursor = lastSeq(db, storeId);
+        const cursor = lastSeq(db, storeId, tenantId);
         db.exec('COMMIT');
         return { ok: false, conflict: { seq, reason: hit.reason, ...(hit.onHand !== undefined ? { onHand: hit.onHand } : {}) }, applied, replayed, cursor };
       }
 
-      applyEffect(db, ev);
+      applyEffect(db, ev, tenantId);
       const at = Number(ev.at) || Date.now();
-      db.prepare('INSERT INTO cloud_events (store_id, seq, type, payload, at) VALUES (?, ?, ?, ?, ?)').run(storeId, seq, String(ev.type), JSON.stringify(ev.data ?? null), at);
+      db.prepare('INSERT INTO cloud_events (tenant_id, store_id, seq, type, payload, at) VALUES (?, ?, ?, ?, ?, ?)').run(tenantId, storeId, seq, String(ev.type), JSON.stringify(ev.data ?? null), at);
       applied++;
     }
 
-    const cursor = lastSeq(db, storeId);
+    const cursor = lastSeq(db, storeId, tenantId);
     db.exec('COMMIT');
     return { ok: true, applied, replayed, cursor };
   } catch (e) {
@@ -94,16 +117,16 @@ export function applyEvents(db, storeId, events = []) {
   }
 }
 
-export function catalogSince(db, since = 0, limit = 200) {
-  const rows = db.prepare('SELECT sku, name, price, status, updated_at FROM catalog WHERE updated_at > ? ORDER BY updated_at, sku LIMIT ?')
-    .all(Number(since) || 0, limit);
+export function catalogSince(db, since = 0, limit = 200, tenantId = '') {
+  const rows = db.prepare('SELECT sku, name, price, status, updated_at FROM catalog WHERE tenant_id = ? AND updated_at > ? ORDER BY updated_at, sku LIMIT ?')
+    .all(tenantId, Number(since) || 0, limit);
   return {
     cursor: rows.length ? Number(rows[rows.length - 1].updated_at) : Number(since) || 0,
     items: rows.map((r) => ({ sku: r.sku, name: r.name, price: Number(r.price), status: r.status, updatedAt: Number(r.updated_at) })),
   };
 }
 
-export function upsertCatalog(db, items = []) {
+export function upsertCatalog(db, items = [], tenantId = '') {
   let n = 0;
   for (const it of items) {
     const sku = String((it && it.sku) || '').trim();
@@ -112,26 +135,26 @@ export function upsertCatalog(db, items = []) {
     if (!Number.isFinite(price)) continue;
     const status = it.status === 'deleted' ? 'deleted' : it.status === 'off' ? 'off' : 'on';
     const updatedAt = Number(it.updatedAt) || Date.now();
-    db.prepare(`INSERT INTO catalog (sku, name, price, status, updated_at) VALUES (?, ?, ?, ?, ?)
-      ON CONFLICT(sku) DO UPDATE SET name = excluded.name, price = excluded.price, status = excluded.status, updated_at = excluded.updated_at`)
-      .run(sku, String(it.name ?? ''), price, status, updatedAt);
+    db.prepare(`INSERT INTO catalog (tenant_id, sku, name, price, status, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT(tenant_id, sku) DO UPDATE SET name = excluded.name, price = excluded.price, status = excluded.status, updated_at = excluded.updated_at`)
+      .run(tenantId, sku, String(it.name ?? ''), price, status, updatedAt);
     n++;
   }
   return n;
 }
 
-export function setStock(db, sku, onHand) {
+export function setStock(db, sku, onHand, tenantId = '') {
   const s = String(sku || '').trim();
   if (!s) return false;
   const v = Number(onHand);
   if (!Number.isFinite(v)) return false;
-  db.prepare(`INSERT INTO stock (sku, on_hand) VALUES (?, ?) ON CONFLICT(sku) DO UPDATE SET on_hand = excluded.on_hand`).run(s, v);
+  db.prepare(`INSERT INTO stock (tenant_id, sku, on_hand) VALUES (?, ?, ?) ON CONFLICT(tenant_id, sku) DO UPDATE SET on_hand = excluded.on_hand`).run(tenantId, s, v);
   return true;
 }
 
-export function listEvents(db, storeId, limit = 100) {
-  return db.prepare('SELECT seq, type, payload, at FROM cloud_events WHERE store_id = ? ORDER BY seq DESC LIMIT ?')
-    .all(storeId, limit)
+export function listEvents(db, storeId, limit = 100, tenantId = '') {
+  return db.prepare('SELECT seq, type, payload, at FROM cloud_events WHERE tenant_id = ? AND store_id = ? ORDER BY seq DESC LIMIT ?')
+    .all(tenantId, storeId, limit)
     .map((r) => ({ seq: Number(r.seq), type: r.type, data: JSON.parse(r.payload), at: Number(r.at) }));
 }
 
