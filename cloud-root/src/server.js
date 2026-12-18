@@ -1,7 +1,7 @@
 // 云根参考实现（HTTP）：上行事件幂等接收 + 下行商品读模型 + 最小管理接口。
 // 契约见 docs/shell-contract.md §10；与 edge-store 对接时它就是"云根应答方"。
 import { createServer } from 'node:http';
-import { openDb, applyEvents, catalogSince, upsertCatalog, setStock, listEvents, recordDownload, downloadStats, setRollout, rolloutMany, listRollouts } from './db.js';
+import { openDb, applyEvents, catalogSince, upsertCatalog, setStock, listEvents, recordDownload, downloadStats, setRollout, rolloutMany, listRollouts, tenantExists } from './db.js';
 import { upsertTenant, entitlements, activate, deactivate, addStore, removeStore } from './store.js';
 
 const PORT = Number(process.env.CLOUD_PORT || 7331);
@@ -159,7 +159,9 @@ export function createCloud({ dbPath = ':memory:', token = TOKEN, adminToken = A
         const body = await readBody(req);
         if (!body.storeId || !Array.isArray(body.events)) return json(res, 400, { ok: false, code: 'bad_request' });
 
-        const r = applyEvents(db, String(body.storeId), body.events, tenantOf(req) || String(body.tenantId || ''));
+        const tid = tenantOf(req) || String(body.tenantId || '');
+        if (!tenantExists(db, tid)) return json(res, 400, { ok: false, code: 'unknown_tenant' });
+        const r = applyEvents(db, String(body.storeId), body.events, tid);
         if (!r.ok) {
           return json(res, 409, {
             ok: false,
@@ -185,14 +187,18 @@ export function createCloud({ dbPath = ':memory:', token = TOKEN, adminToken = A
       if (req.method === 'POST' && path === '/cloud/catalog') {
         const body = await readBody(req);
         const items = Array.isArray(body.items) ? body.items : [body];
-        const n = upsertCatalog(db, items, tenantOf(req) || String(body.tenantId || ''));
+        const tid = tenantOf(req) || String(body.tenantId || '');
+        if (!tenantExists(db, tid)) return json(res, 400, { ok: false, code: 'unknown_tenant' });
+        const n = upsertCatalog(db, items, tid);
         return json(res, 200, { ok: true, written: n });
       }
 
       // 管理：设云根库存（对账基准）
       if (req.method === 'POST' && path === '/cloud/stock') {
         const body = await readBody(req);
-        if (!setStock(db, body.sku, body.onHand, tenantOf(req) || String(body.tenantId || ''))) return json(res, 400, { ok: false, code: 'bad_request' });
+        const tid = tenantOf(req) || String(body.tenantId || '');
+        if (!tenantExists(db, tid)) return json(res, 400, { ok: false, code: 'unknown_tenant' });
+        if (!setStock(db, body.sku, body.onHand, tid)) return json(res, 400, { ok: false, code: 'bad_request' });
         return json(res, 200, { ok: true, sku: body.sku, onHand: Number(body.onHand) });
       }
 

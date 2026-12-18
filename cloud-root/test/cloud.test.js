@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createCloud } from '../src/server.js';
 
 async function boot() {
-  const app = createCloud({ dbPath: ':memory:', token: 'ctk' });
+  const app = createCloud({ dbPath: ':memory:', token: 'ctk', adminToken: 'atk' });
   await new Promise((r) => app.server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${app.server.address().port}`;
   const api = async (method, path, body, tk = 'ctk') => {
@@ -107,6 +107,16 @@ test('商品读模型：since 游标 + 下架/删除可见', async () => {
 // 多租户：同 store_id、同 seq、同 sku 的两租户互不影响。
 test('多租户隔离：同店同码不串账', async () => {
   const { app, api } = await boot();
+
+  await api('PUT', '/store/tenants/t1', { name: 'T1' }, 'atk');
+  await api('PUT', '/store/tenants/t2', { name: 'T2' }, 'atk');
+
+  const bad = await api('POST', '/cloud/events', {
+    tenantId: '不存在', storeId: 'S1',
+    events: [{ seq: 1, type: 'stock.inc', data: { sku: 'A', qty: 1 } }],
+  });
+  assert.equal(bad.status, 400, '未落库的租户必须拒绝');
+  assert.equal(bad.body.code, 'unknown_tenant');
 
   const w1 = await api('POST', '/cloud/events', {
     tenantId: 't1', storeId: 'S1',

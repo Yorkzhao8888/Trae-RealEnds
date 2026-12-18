@@ -13,6 +13,8 @@ CREATE TABLE IF NOT EXISTS activations (tenant_id TEXT NOT NULL, device_id TEXT 
 CREATE TABLE IF NOT EXISTS stores (tenant_id TEXT NOT NULL, store_id TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', at INTEGER NOT NULL, PRIMARY KEY (tenant_id, store_id));
 CREATE TABLE IF NOT EXISTS downloads (item_id TEXT NOT NULL, channel TEXT NOT NULL DEFAULT 'stable', version TEXT NOT NULL DEFAULT '', tenant_id TEXT NOT NULL DEFAULT '', device_id TEXT NOT NULL DEFAULT '', at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS rollouts (item_id TEXT PRIMARY KEY, percent INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_catalog_tenant_updated ON catalog (tenant_id, updated_at);
+CREATE INDEX IF NOT EXISTS idx_events_tenant_store ON cloud_events (tenant_id, store_id, at);
 `;
 
 // 多租户迁移：旧库的业务表没有 tenant_id，重建成带租户主键的表，旧行归入 '' 租户。
@@ -42,6 +44,12 @@ export function openDb(path = ':memory:') {
   db.exec(SCHEMA);
   migrate(db);
   return db;
+}
+
+/** 租户必须先在 tenants 落库；空串 '' 表示未标租户（兼容旧数据）。 */
+export function tenantExists(db, tenantId = '') {
+  if (!tenantId) return true;
+  return Boolean(db.prepare('SELECT 1 FROM tenants WHERE id = ?').get(tenantId));
 }
 
 function lastSeq(db, storeId, tenantId = '') {
